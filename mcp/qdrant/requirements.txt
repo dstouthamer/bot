@@ -1,0 +1,4 @@
+fastmcp
+mcp
+qdrant-client
+pydantic

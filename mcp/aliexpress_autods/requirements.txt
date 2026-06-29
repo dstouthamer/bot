@@ -1,0 +1,4 @@
+fastmcp
+mcp
+httpx
+pydantic

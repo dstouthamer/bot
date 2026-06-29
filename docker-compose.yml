@@ -1,0 +1,121 @@
+# =============================================================================
+# Self-hosted multi-agent e-commerce stack.
+# Everything here is self-hosted; only Claude (api.anthropic.com) and the
+# official partner APIs are external. Bring secrets in via .env (see
+# .env.example). Start infra first, then MCP servers, then agents/n8n.
+#
+#   docker compose up -d postgres qdrant        # data plane
+#   docker compose up -d mcp-postgres-ro mcp-qdrant mcp-feast   # infra MCP
+#   docker compose up -d n8n                     # orchestration UI
+# =============================================================================
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: ecommerce-agents:latest
+  env_file: .env
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  # --------------------------------------------------------------- data plane
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ecommerce
+      POSTGRES_USER: ${POSTGRES_USER:-ecommerce}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ecommerce}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro   # schema + seed run on first boot
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ecommerce} -d ecommerce"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    volumes:
+      - qdrantdata:/qdrant/storage
+    ports: ["6333:6333"]
+
+  # ------------------------------------------------------------- infra MCP
+  mcp-postgres-ro:
+    <<: *app
+    command: ["python", "-m", "mcp.postgres_ro.server"]
+  mcp-qdrant:
+    <<: *app
+    command: ["python", "-m", "mcp.qdrant.server"]
+    depends_on: [qdrant]
+  mcp-feast:
+    <<: *app
+    command: ["python", "-m", "mcp.feast.server"]
+
+  # --------------------------------------------------- marketplace / supplier MCP
+  mcp-bol:
+    <<: *app
+    command: ["python", "-m", "mcp.bol.server"]
+  mcp-amazon:
+    <<: *app
+    command: ["python", "-m", "mcp.amazon_spapi.server"]
+  mcp-aliexpress:
+    <<: *app
+    command: ["python", "-m", "mcp.aliexpress_autods.server"]
+
+  # ----------------------------------------------------- channel / ads / media MCP
+  mcp-channable:
+    <<: *app
+    command: ["python", "-m", "mcp.channable.server"]
+  mcp-meta:
+    <<: *app
+    command: ["python", "-m", "mcp.meta_ads.server"]
+  mcp-google:
+    <<: *app
+    command: ["python", "-m", "mcp.google_ads.server"]
+  mcp-tiktok:
+    <<: *app
+    command: ["python", "-m", "mcp.tiktok_ads.server"]
+  mcp-image-gen:
+    <<: *app
+    command: ["python", "-m", "mcp.image_gen.server"]
+
+  # --------------------------------------------------------------- orchestration
+  # n8n drives the human-facing workflows and the Anthropic Chat nodes.
+  n8n:
+    image: n8nio/n8n:latest
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      GENERIC_TIMEZONE: Europe/Amsterdam
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_DATABASE: ecommerce
+      DB_POSTGRESDB_USER: ${POSTGRES_USER:-ecommerce}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-ecommerce}
+    ports: ["5678:5678"]
+    volumes:
+      - n8ndata:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # The orchestrator agent (Opus) — long-running planner/dispatcher. Disabled
+  # by default (profile) so you opt into autonomous runs explicitly.
+  orchestrator:
+    <<: *app
+    command: ["python", "-m", "agents.orchestrator.agent"]
+    profiles: ["agents"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  qdrantdata:
+  n8ndata:

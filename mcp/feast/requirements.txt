@@ -1,0 +1,4 @@
+fastmcp
+mcp
+feast[postgres]
+pydantic

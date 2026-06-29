@@ -1,0 +1,6 @@
+fastmcp
+mcp
+httpx
+pydantic
+# botocore needed for SigV4 signing once real SP-API calls are wired.
+botocore

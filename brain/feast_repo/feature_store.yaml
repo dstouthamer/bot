@@ -1,0 +1,32 @@
+# Minimal Feast configuration for the e-commerce learning brain.
+#
+# Offline store: the same Postgres `ecommerce` DB that holds performance_events,
+# used to compute training/backfill feature values.
+# Online store: Postgres as well (keeps the stack self-hosted; swap for Redis if
+# low-latency serving is needed). The Feast MCP server reads the online store at
+# bandit decision time.
+project: ecommerce_brain
+# Local registry file lives alongside this config; commit it or mount a volume.
+registry: registry.db
+provider: local
+
+offline_store:
+  type: postgres
+  # TODO: point these at the `ecommerce` Postgres (read access to performance_events).
+  host: ${FEAST_PG_HOST:postgres}
+  port: ${FEAST_PG_PORT:5432}
+  database: ${FEAST_PG_DB:ecommerce}
+  db_schema: public
+  user: ${FEAST_PG_USER:feast}
+  password: ${FEAST_PG_PASSWORD}
+
+online_store:
+  type: postgres
+  host: ${FEAST_PG_HOST:postgres}
+  port: ${FEAST_PG_PORT:5432}
+  database: ${FEAST_PG_DB:ecommerce}
+  db_schema: feast_online
+  user: ${FEAST_PG_USER:feast}
+  password: ${FEAST_PG_PASSWORD}
+
+entity_key_serialization_version: 2

@@ -1,0 +1,43 @@
+{
+  "name": "HITL — campaign launch approval",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 5 }] }
+      },
+      "id": "trigger",
+      "name": "Every 5 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, action, payload FROM hitl_approvals WHERE state = 'pending' ORDER BY created_at LIMIT 10;"
+      },
+      "id": "fetch",
+      "name": "Fetch pending approvals",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [480, 300],
+      "credentials": { "postgres": { "id": "ecommerce", "name": "ecommerce" } }
+    },
+    {
+      "parameters": {
+        "content": "=Campaign launch awaiting approval:\n{{ $json[\"action\"] }}\nPayload: {{ JSON.stringify($json[\"payload\"]) }}\nApprove? Reply in the portal. id={{ $json[\"id\"] }}"
+      },
+      "id": "notify",
+      "name": "Notify human (replace channel)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [720, 300]
+    }
+  ],
+  "connections": {
+    "Every 5 min": { "main": [[{ "node": "Fetch pending approvals", "type": "main", "index": 0 }]] },
+    "Fetch pending approvals": { "main": [[{ "node": "Notify human (replace channel)", "type": "main", "index": 0 }]] }
+  },
+  "settings": {},
+  "comment": "Decision is written back by your channel/portal: UPDATE hitl_approvals SET state='approved', decided_at=now() WHERE id=...; the publish agent only proceeds once state='approved'."
+}
